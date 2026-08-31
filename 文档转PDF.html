@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文档转 PDF 工具 · md / txt / HTML</title>
+<style>
+  :root{
+    --brand:#2563eb; --brand-soft:#eff6ff; --ink:#1f2937; --sub:#6b7280;
+    --line:#e5e7eb; --bg:#f7f8fa; --card:#fff;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  /* 强制保留背景与文字颜色（预览和打印 PDF 均生效，Safari/Chrome 打印不丢色） */
+  *{-webkit-print-color-adjust:exact !important; print-color-adjust:exact !important;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink); height:100vh; display:flex; flex-direction:column;
+  }
+  header{
+    background:linear-gradient(135deg,#1e3a8a,#2563eb); color:#fff;
+    padding:12px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex:none;
+  }
+  header h1{font-size:17px; font-weight:700; display:flex; align-items:center; gap:8px;}
+  .ver{
+    font-size:11px; font-weight:600; color:#dbeafe; background:rgba(255,255,255,.18);
+    border:1px solid rgba(255,255,255,.35); padding:2px 9px; border-radius:999px; letter-spacing:.5px;
+  }
+  header .hint{font-size:12px; opacity:.85;}
+  .toolbar{
+    background:var(--card); border-bottom:1px solid var(--line);
+    padding:10px 20px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:none;
+  }
+  .tabs{display:flex; gap:4px; background:#eef1f5; border-radius:10px; padding:4px;}
+  .tabs button{
+    border:none; background:transparent; padding:6px 16px; border-radius:8px;
+    font-size:13.5px; cursor:pointer; color:var(--sub); font-weight:500;
+  }
+  .tabs button.active{background:#fff; color:var(--brand); box-shadow:0 1px 3px rgba(0,0,0,.12); font-weight:600;}
+  .btn{
+    border:1px solid var(--line); background:#fff; color:var(--ink);
+    padding:7px 16px; border-radius:9px; font-size:13.5px; cursor:pointer; transition:all .15s;
+  }
+  .btn:hover{border-color:var(--brand); color:var(--brand);}
+  .btn.primary{
+    background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600;
+    margin-left:auto;
+  }
+  .btn.primary:hover{background:#1d4ed8;}
+  .spacer{flex:1;}
+  .drop-hint{font-size:12px; color:var(--sub);}
+  main{flex:1; display:flex; min-height:0; padding:14px 20px 18px; gap:14px;}
+  .pane{
+    flex:1; min-width:0; background:var(--card); border:1px solid var(--line);
+    border-radius:12px; display:flex; flex-direction:column; overflow:hidden;
+  }
+  .pane-head{
+    padding:8px 14px; font-size:12px; color:var(--sub); border-bottom:1px solid var(--line);
+    background:#fafbfc; display:flex; align-items:center; gap:8px; flex:none;
+  }
+  .pane-head .count{margin-left:auto; font-family:Menlo,monospace;}
+  textarea#editor{
+    flex:1; border:none; outline:none; resize:none; padding:14px 16px;
+    font-family:"SF Mono",Menlo,Consolas,monospace; font-size:13.5px; line-height:1.7; color:#111827;
+    background:transparent; white-space:pre; overflow:auto;
+  }
+  .preview-scroll{flex:1; overflow:auto; background:#fff;}
+  /* ===== 文档排版样式（预览 & 打印共用） ===== */
+  .doc-body{
+    max-width:210mm; margin:0 auto; padding:24px 30px 60px;
+    font-family:"Songti SC","STSong","Noto Serif CJK SC","SimSun",serif;
+    font-size:11pt; line-height:1.85; color:#1a1a1a;
+    word-break:break-word;
+  }
+  .doc-body h1,.doc-body h2,.doc-body h3,.doc-body h4,.doc-body h5,.doc-body h6{
+    font-family:"Heiti SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-weight:700; margin:1.3em 0 .6em; line-height:1.4;
+  }
+  .doc-body h1{font-size:22pt; color:#1e3a8a; text-align:center; margin:.5em 0 1.2em; padding-bottom:.4em; border-bottom:2px solid #1e3a8a;}
+  .doc-body h2{font-size:16pt; color:#1d4ed8; border-left:5px solid #2563eb; padding-left:.55em;}
+  .doc-body h3{font-size:13.5pt; color:#2563eb;}
+  .doc-body h4{font-size:12pt; color:#0f766e;}
+  .doc-body h5,.doc-body h6{font-size:11pt; color:#6b7280;}
+  .doc-body p{margin:.5em 0; text-align:justify;}
+  .doc-body strong{color:#b45309;}
+  .doc-body del{color:#9ca3af;}
+  .doc-body .p-indent{text-indent:2em;}
+  .doc-body ul,.doc-body ol{margin:.5em 0 .5em 1.6em;}
+  .doc-body ul li::marker{color:#2563eb;}
+  .doc-body ol li::marker{color:#2563eb; font-weight:600;}
+  .doc-body li{margin:.22em 0;}
+  .doc-body blockquote{
+    margin:.8em 0; padding:.4em 1em; border-left:4px solid #93c5fd;
+    background:#f5f8ff; color:#374151; border-radius:0 6px 6px 0;
+  }
+  .doc-body code{
+    font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace;
+    background:#f1f3f5; border:1px solid #e5e7eb; border-radius:4px;
+    padding:.05em .35em; font-size:.88em; color:#be185d;
+  }
+  .doc-body pre{
+    margin:.9em 0; padding:14px 16px; background:#0d1117; color:#e6edf3;
+    border-radius:8px; overflow:auto; font-size:.86em; line-height:1.6;
+  }
+  .doc-body pre code{background:none; border:none; padding:0; color:inherit; font-size:1em;}
+  /* 代码语法高亮（深色配色，类似 GitHub Dark） */
+  .tok-kw{color:#ff7b72;}   /* 关键词 */
+  .tok-str{color:#a5d6ff;}  /* 字符串 */
+  .tok-num{color:#79c0ff;}  /* 数字 */
+  .tok-com{color:#8b949e; font-style:italic;} /* 注释 */
+  .tok-fn{color:#d2a8ff;}   /* 函数名 */
+  .doc-body table{border-collapse:collapse; margin:.9em auto; width:100%; font-size:.95em;}
+  .doc-body th,.doc-body td{border:1px solid #cbd5e1; padding:.42em .7em; text-align:left;}
+  .doc-body th{background:#dbeafe; color:#1e3a8a; font-weight:600; font-family:"Heiti SC","PingFang SC",sans-serif;}
+  .doc-body tr:nth-child(even) td{background:#fafbfc;}
+  .doc-body img{max-width:100%; height:auto; margin:.6em auto; display:block;}
+  .doc-body a{color:#2563eb; text-decoration:none;}
+  .doc-body a:hover{text-decoration:underline;}
+  .doc-body hr{border:none; border-top:1px solid #d1d5db; margin:1.4em 0;}
+  .doc-body .lang-tag{float:right; font-size:.78em; color:#94a3b8; font-family:Menlo,monospace; margin-top:14px; display:none;}
+  .doc-body .tasklist{list-style:none; margin-left:.2em;}
+  .doc-body .tasklist input{margin-right:.5em;}
+  /* 空状态 */
+  .empty{
+    height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    color:var(--sub); gap:12px; padding:20px; text-align:center;
+  }
+  .empty .big{font-size:44px; opacity:.5;}
+  .empty p{font-size:13.5px; line-height:1.8;}
+  .empty code{background:#f1f3f5; padding:1px 6px; border-radius:4px; font-size:12.5px; color:#be185d;}
+  /* 拖拽高亮 */
+  body.dragging main{outline:3px dashed var(--brand); outline-offset:-3px; border-radius:8px;}
+  /* 移动端 */
+  @media (max-width:820px){
+    main{flex-direction:column;}
+    .pane{min-height:40vh;}
+  }
+  /* ===== 打印样式 ===== */
+  @page{size:A4; margin:18mm 16mm;}
+  @media print{
+    body{height:auto; background:#fff;}
+    header,.toolbar,.pane-head,.empty{display:none !important;}
+    /* 打印时隐藏左侧编辑面板，避免其占据的屏幕高度在 PDF 顶部留下大片空白 */
+    #pane-editor{display:none !important;}
+    main{padding:0; display:block;}
+    .pane{border:none; border-radius:0; overflow:visible;}
+    .preview-scroll{overflow:visible; padding:0;}
+    .doc-body{padding:0; max-width:none;}
+    textarea#editor{display:none;}
+    #pane-preview{display:block !important;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>文档转 PDF 工具 <span class="ver">v1.2.1</span></h1>
+  <span class="hint">md · txt · HTML → PDF ｜ 零依赖，双击即用 ｜ 无需打印机，保存到本地</span>
+</header>
+
+<div class="toolbar">
+  <div class="tabs" id="tabs">
+    <button data-mode="md" class="active">Markdown</button>
+    <button data-mode="txt">纯文本</button>
+    <button data-mode="html">HTML</button>
+  </div>
+  <button class="btn" id="btn-open">导入文件</button>
+  <span class="drop-hint">或直接拖入文件</span>
+  <div class="spacer"></div>
+  <button class="btn primary" id="btn-print">保存为 PDF</button>
+</div>
+
+<main>
+  <div class="pane" id="pane-editor">
+    <div class="pane-head">内容输入（可编辑） <span class="count" id="char-count">0 字</span></div>
+    <textarea id="editor" placeholder="在这里粘贴或输入内容…&#10;&#10;也可以直接把 .md / .txt / .html 文件拖进窗口。"></textarea>
+  </div>
+  <div class="pane" id="pane-preview">
+    <div class="pane-head">PDF 预览（所见即所得）</div>
+    <div class="preview-scroll" id="preview-scroll">
+      <div class="empty" id="empty-state">
+        <div class="big">&#128196;</div>
+        <p>左侧输入内容后，右侧实时预览。<br>点击 <code>保存为 PDF</code>，在弹出窗口左下角「PDF」菜单中选择<strong>「存储为 PDF」</strong>，即可保存到本地（无需打印机）。</p>
+      </div>
+      <div class="doc-body" id="preview" style="display:none;"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+/* ================= 工具函数 ================= */
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const escAttr = esc;
+
+/* ================= Markdown 迷你解析器（覆盖常用语法） ================= */
+function inlineMD(s){
+  // 行内代码
+  s = s.replace(/`([^`\n]+)`/g, (m,c)=>"<code>"+esc(c)+"</code>");
+  // 图片 ![alt](url)
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g,
+    (m,a,u)=>"<img src=\""+escAttr(u)+"\" alt=\""+escAttr(a)+"\">");
+  // 链接 [text](url)
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g,
+    (m,t,u)=>"<a href=\""+escAttr(u)+"\">"+inlineMD(t)+"</a>");
+  // 粗体
+  s = s.replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>");
+  s = s.replace(/__([^_]+)__/g,"<strong>$1</strong>");
+  // 斜体（避免误伤粗体已生成的标签）
+  s = s.replace(/(^|[\s(（>])\*([^*\s][^*]*)\*/g,"$1<em>$2</em>");
+  s = s.replace(/(^|[\s(（>])_([^_\s][^_]*)_/g,"$1<em>$2</em>");
+  // 删除线
+  s = s.replace(/~~([^~]+)~~/g,"<del>$1</del>");
+  return s;
+}
+
+function parseTable(lines, i){
+  const head = lines[i].trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(c=>c.trim());
+  i += 2; // 跳过分隔行
+  const rows = [];
+  while(i < lines.length && lines[i].trim().startsWith("|")){
+    const cells = lines[i].trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(c=>c.trim());
+    rows.push(cells); i++;
+  }
+  let h = "<table><thead><tr>" + head.map(c=>"<th>"+inlineMD(esc(c))+"</th>").join("") + "</tr></thead><tbody>";
+  rows.forEach(r=>{ h += "<tr>" + r.map(c=>"<td>"+inlineMD(esc(c))+"</td>").join("") + "</tr>"; });
+  return h + "</tbody></table>";
+}
+
+function isTableSep(line){
+  const t = line.trim();
+  if(!t.includes("-")) return false;
+  const cells = t.replace(/^\|/,"").replace(/\|$/,"").split("|");
+  return cells.length > 0 && cells.every(c => /^:?-{1,}:?$/.test(c.trim()));
+}
+
+/* ================= 代码语法高亮（轻量 tokenizer，通用多语言） ================= */
+const KEYWORDS = new Set(("if else elif for while do switch case break continue return function def class import from as " +
+  "const let var new this async await try catch finally throw raise with yield lambda pass " +
+  "None True False null undefined true false public private protected static void int char float double long short " +
+  "bool string package extends implements interface enum struct using namespace typeof instanceof in of not and or is " +
+  "print echo include define endif end begin endfunction endfor endwhile repeat until then").split(" "));
+
+function hl(code){
+  const out = [];
+  let i = 0;
+  const n = code.length;
+  while(i < n){
+    const ch = code[i];
+    // 行注释 //
+    if(ch === "/" && code[i+1] === "/"){
+      let j = i + 2; while(j < n && code[j] !== "\n") j++;
+      out.push('<span class="tok-com">' + esc(code.slice(i, j)) + '</span>');
+      i = j; continue;
+    }
+    // 行注释 #
+    if(ch === "#"){
+      let j = i + 1; while(j < n && code[j] !== "\n") j++;
+      out.push('<span class="tok-com">' + esc(code.slice(i, j)) + '</span>');
+      i = j; continue;
+    }
+    // 字符串 ' " `
+    if(ch === "\"" || ch === "'" || ch === "`"){
+      let j = i + 1; const q = ch;
+      while(j < n && code[j] !== q){ if(code[j] === "\\") j++; j++; }
+      if(j < n) j++;
+      out.push('<span class="tok-str">' + esc(code.slice(i, j)) + '</span>');
+      i = j; continue;
+    }
+    // 标识符：关键词 / 函数名
+    if(/[A-Za-z_]/.test(ch)){
+      let j = i; while(j < n && /[\w$]/.test(code[j])) j++;
+      const word = code.slice(i, j);
+      if(KEYWORDS.has(word)) out.push('<span class="tok-kw">' + word + '</span>');
+      else if(j < n && code[j] === "(") out.push('<span class="tok-fn">' + word + '</span>');
+      else out.push(esc(word));
+      i = j; continue;
+    }
+    // 数字
+    if(/[0-9]/.test(ch) || (ch === "." && /[0-9]/.test(code[i+1] || ""))){
+      let j = i; while(j < n && /[\w.]/.test(code[j])) j++;
+      out.push('<span class="tok-num">' + esc(code.slice(i, j)) + '</span>');
+      i = j; continue;
+    }
+    out.push(esc(ch));
+    i++;
+  }
+  return out.join("");
+}
+
+function parseMD(src){
+  const lines = src.split(/\r?\n/);
+  let html = "", i = 0;
+  while(i < lines.length){
+    const line = lines[i];
+
+    // 围栏代码块
+    const fm = line.match(/^```([\w+-]*)\s*$/);
+    if(fm){
+      const buf = []; i++;
+      while(i < lines.length && !/^```\s*$/.test(lines[i])){ buf.push(lines[i]); i++; }
+      i++;
+      html += "<pre><code>" + hl(buf.join("\n")) + "</code></pre>";
+      continue;
+    }
+
+    // 标题
+    const hm = line.match(/^(#{1,6})\s+(.*)$/);
+    if(hm){
+      const n = hm[1].length;
+      html += "<h"+n+">" + inlineMD(esc(hm[2])) + "</h"+n+">";
+      i++; continue;
+    }
+
+    // 分隔线
+    if(/^(\s*([-*_])\s*){3,}$/.test(line.trim())){ html += "<hr>"; i++; continue; }
+
+    // 表格
+    if(line.trim().startsWith("|") && lines[i+1] && isTableSep(lines[i+1])){
+      html += parseTable(lines, i);
+      while(i < lines.length && lines[i].trim().startsWith("|")) i++;
+      continue;
+    }
+
+    // 引用
+    if(/^>\s?/.test(line)){
+      const buf = [];
+      while(i < lines.length && /^>/.test(lines[i])){ buf.push(lines[i].replace(/^>\s?/, "")); i++; }
+      html += "<blockquote>" + parseMD(buf.join("\n")) + "</blockquote>";
+      continue;
+    }
+
+    // 无序列表
+    if(/^\s*[-*+]\s+/.test(line)){
+      html += "<ul>";
+      while(i < lines.length){
+        const m = lines[i].match(/^\s*[-*+]\s+(.*)$/);
+        if(!m) break;
+        const task = m[1].match(/^\[([ xX])\]\s+(.*)$/);
+        if(task){
+          const chk = task[1] === " " ? "" : " checked";
+          html += "<li class=\"task\"><input type=\"checkbox\" disabled"+chk+">" + inlineMD(esc(task[2])) + "</li>";
+        } else {
+          html += "<li>" + inlineMD(esc(m[1])) + "</li>";
+        }
+        i++;
+      }
+      html += "</ul>";
+      continue;
+    }
+
+    // 有序列表
+    if(/^\s*\d+[.)]\s+/.test(line)){
+      html += "<ol>";
+      while(i < lines.length){
+        const m = lines[i].match(/^\s*\d+[.)]\s+(.*)$/);
+        if(!m) break;
+        html += "<li>" + inlineMD(esc(m[1])) + "</li>";
+        i++;
+      }
+      html += "</ol>";
+      continue;
+    }
+
+    // 空行
+    if(!line.trim()){ i++; continue; }
+
+    // 段落
+    const buf = [line]; i++;
+    while(i < lines.length){
+      const l = lines[i];
+      if(!l.trim()) break;
+      if(/^(#{1,6})\s+/.test(l) || /^```/.test(l) || /^\s*[-*+]\s+/.test(l) ||
+         /^\s*\d+[.)]\s+/.test(l) || /^>\s?/.test(l) ||
+         /^(\s*([-*_])\s*){3,}$/.test(l.trim()) || l.trim().startsWith("|")) break;
+      buf.push(l); i++;
+    }
+    const para = buf.join("\n");
+    // 多行合并为单段落，内部换行转空格
+    html += "<p class=\"p-indent\">" + inlineMD(esc(para.replace(/\n/g," "))) + "</p>";
+  }
+  return html;
+}
+
+/* ================= 渲染 ================= */
+let mode = "md";
+let importedBase = null; // 导入文件的主文件名（不含扩展名）
+
+function render(){
+  const text = $("editor").value;
+  $("char-count").textContent = text.length + " 字";
+  const hasContent = text.trim().length > 0;
+  $("empty-state").style.display = hasContent ? "none" : "flex";
+  $("preview").style.display = hasContent ? "" : "none";
+  if(!hasContent) return;
+
+  let bodyHTML;
+  if(mode === "md"){
+    bodyHTML = parseMD(text);
+  } else if(mode === "txt"){
+    bodyHTML = "<p class=\"p-indent\">" + esc(text).replace(/\n{2,}/g, "</p><p class=\"p-indent\">").replace(/\n/g, "<br>") + "</p>";
+  } else { // html
+    bodyHTML = text;
+  }
+  $("preview").innerHTML = bodyHTML;
+}
+
+/* ================= 交互 ================= */
+$("tabs").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-mode]");
+  if(!btn) return;
+  mode = btn.dataset.mode;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b === btn));
+  render();
+});
+
+$("editor").addEventListener("input", render);
+
+$("btn-print").addEventListener("click", () => {
+  if(!$("editor").value.trim()){
+    alert("请先输入内容或导入文件。");
+    return;
+  }
+  // 动态设置默认文件名：导入文件用原名，手动输入用第一行
+  const oldTitle = document.title;
+  document.title = suggestedName();
+  window.print();
+  document.title = oldTitle;
+});
+
+/* 计算保存时的建议文件名 */
+function suggestedName(){
+  // 导入文件优先：使用原文件名（去掉扩展名）
+  if(importedBase) return importedBase;
+  // 手动输入：取第一行，清理 Markdown 符号与非法字符
+  const first = ($("editor").value.split(/\r?\n/)[0] || "").trim();
+  if(!first) return "文档转PDF导出";
+  const name = first
+    .replace(/^#{1,6}\s+/, "")        // 标题符号 #
+    .replace(/^\s*[-*+]\s+/, "")      // 无序列表符号
+    .replace(/^\s*\d+[.)]\s+/, "")    // 有序列表序号
+    .replace(/^>\s?/, "")             // 引用符号
+    .replace(/[`*_~\[\]()]/g, "")     // 行内 Markdown 符号
+    .replace(/[\\/:*?"<>|]/g, " ")    // 文件名非法字符
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 50);
+  return name || "文档转PDF导出";
+}
+
+$("btn-open").addEventListener("click", () => {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = ".md,.markdown,.txt,.html,.htm,.text,text/plain,text/markdown,text/html";
+  inp.onchange = () => { if(inp.files[0]) loadFile(inp.files[0]); };
+  inp.click();
+});
+
+function loadFile(file){
+  importedBase = file.name.replace(/\.[^.]+$/, "");
+  const reader = new FileReader();
+  reader.onload = () => {
+    $("editor").value = String(reader.result || "");
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    if(ext === "md" || ext === "markdown") setMode("md");
+    else if(ext === "html" || ext === "htm") setMode("html");
+    else setMode("txt");
+    render();
+  };
+  reader.readAsText(file, "utf-8");
+}
+
+function setMode(m){
+  mode = m;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
+}
+
+/* 拖拽导入 */
+let dragDepth = 0;
+document.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("dragleave", e => { e.preventDefault(); if(--dragDepth <= 0){ dragDepth = 0; document.body.classList.remove("dragging"); } });
+document.addEventListener("drop", e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if(f) loadFile(f);
+});
+
+/* 初始示例 */
+$("editor").value = [
+  "# 文档转 PDF 工具 · 使用说明",
+  "",
+  "这是一个**零依赖**的本地工具，支持三种格式转 PDF：",
+  "",
+  "1. **Markdown**（.md）",
+  "2. **纯文本**（.txt）",
+  "3. **HTML**（.html）",
+  "",
+  "## 使用方法",
+  "",
+  "- 在左侧粘贴内容，或直接把文件拖进窗口",
+  "- 右侧实时预览最终效果",
+  "- 点击右上角「保存为 PDF」",
+  "- 在弹窗左下角「PDF」菜单中选择**「存储为 PDF」**，即可保存到本地（无需打印机）",
+  "- 默认文件名：导入的文件用原名，手动输入则取第一行",
+  "",
+  "> 提示：转换全程在本地完成，文档不会上传到任何服务器。",
+  "",
+  "## 支持的 Markdown 语法",
+  "",
+  "| 语法 | 效果 |",
+  "| --- | --- |",
+  "| `#` 一级标题 | 居中大字标题 |",
+  "| `**粗体**` | **粗体** |",
+  "| `*斜体*` | *斜体* |",
+  "| `` `代码` `` | `代码` |",
+  "| `> 引用` | 引用块 |",
+  "| `- 列表` | 项目列表 |",
+  "| ``` 代码块 | 等宽字体块 |",
+  "",
+  "```python",
+  "print(\"Hello, PDF!\")",
+  "```",
+  "",
+  "## 排版说明",
+  "",
+  "输出采用 A4 页面、宋体正文 + 黑体标题、首行缩进两字符的标准中文排版，保存为 PDF 后可直接归档。",
+  ""
+].join("\n");
+render();
+</script>
+</body>
+</html>
